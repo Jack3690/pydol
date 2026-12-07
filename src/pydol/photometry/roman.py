@@ -86,12 +86,12 @@ def roman_phot(
     with fits.open(ref_img) as hdul:
         header = hdul[1].header
         if 'DOL_ROMA' not in header:
-             run_cmd(["nircammask", str(ref_img)])
+             run_cmd(["romanmask", str(ref_img)])
    
 
     if param_file is None or not Path(param_file).exists():
         logger.info("Using default parameter file")
-        param_file = param_dir_default / "nircam_dolphot.param"
+        param_file = param_dir_default / "roman_dolphot.param"
         edit_params = True
     else:
         edit_params = False
@@ -119,7 +119,7 @@ def roman_phot(
             filter_wavelengths.append(filter_wavelength)
 
         if not os.path.exists(exp_dir / "data.sky.fits"):
-            run_cmd(["romanmaskasdf", str(data_path)])
+            run_cmd(["romanmask", str(data_path)])
             run_cmd(["calcsky", str(exp_dir / "data"), "10", "25", "2", "2.25", "2.00"])
 
         exps.append(exp_dir)
