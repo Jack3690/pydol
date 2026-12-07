@@ -61,7 +61,7 @@ def run_cmd(cmd):
 
 def roman_phot(
     input_files,
-    filter="f200w",
+    filter="f213",
     output_dir=".",
     ref_img_path=".",
     cat_name="",
@@ -70,7 +70,7 @@ def roman_phot(
     crowd_cut=0.5,
     SNR_min=5,
     type=2,
-    quality_filters = "f200w"
+    quality_filters = "f213"
 ):
 
     if input_files is None or len(input_files) == 0:
@@ -113,13 +113,56 @@ def roman_phot(
         exp_dir = output_dir / f.stem
         exp_dir.mkdir(exist_ok=True)
 
+        data_in_path = exp_dir / "data.asdf"
         data_path = exp_dir / "data.fits"
-        if not data_path.exists():
-            data_path.write_bytes(f.read_bytes())
+        if not data_in_path.exists():
+            data_in_path.write_bytes(f.read_bytes())
 
-        with fits.open(data_path) as hdul:
-            filter_wavelength = float(hdul[0].header["FILTER"][1:-1])
-            filter_wavelengths.append(filter_wavelength)
+        model = rdm.open(data_in_path)
+        # Get keywords
+        instrument = model.meta.instrument.name
+        detector = model.meta.instrument.detector
+        filter_name = model.meta.instrument.optical_element
+        efftime = model.meta.exposure.effective_exposure_time
+        exptime = model.meta.exposure.exposure_time
+        has_phot = hasattr(model.meta, 'photometry')
+        photmjsr = getattr(model.meta.photometry, 'conversion_megajanskys', None) if has_phot else None
+        pixarea = getattr(model.meta.photometry, 'pixel_area', None) if has_phot else None
+        mid_time_raw = model.meta.exposure.mid_time
+        mid_time = Time(str(mid_time_raw), format='isot', scale='utc').mjd
+        cal_step = getattr(model.meta, 'cal_step', None)
+        cal_flux = getattr(cal_step, 'flux', 'NONE') if cal_step is not None else 'NONE'
+    
+        # Approximate the GWCS as a FITS TAN+SIP header
+        ny, nx = model.data.shape
+        fits_wcs = model.meta.wcs.to_fits_sip(bounding_box=((-0.5, nx - 0.5), (-0.5, ny - 0.5)))
+    
+        # Empty primary HDU, matching stub + header data
+        primary_hdu = fits.PrimaryHDU()
+        primary_hdu.header['INSTRUME'] = (instrument, 'Instrument')
+        primary_hdu.header['DETECTOR'] = (detector, 'Detector')
+        primary_hdu.header['FILTER'] = (filter_name, 'Filter')
+        primary_hdu.header['EXPTIME'] = (efftime, 'Effective exposure time [s]')
+        primary_hdu.header['PHOTMJSR'] = (photmjsr, 'Flux density producing 1 DN/s [MJy/sr]')
+        primary_hdu.header['PIXAREA'] = (pixarea, 'Nominal pixel area [sr]')
+        primary_hdu.header['MID_TIME'] = (mid_time, 'Mid-exposure time [MJD]')
+        primary_hdu.header['CAL_FLUX'] = (cal_flux, 'Flux calibration step status')
+    
+        # Build the extenion HDUs
+        image_hdu = fits.ImageHDU(data=model.data, header=fits_wcs)
+        image_hdu.header['EXTNAME'] = 'DATA'
+        dq_hdu = fits.ImageHDU(data=model.dq)
+        dq_hdu.header['EXTNAME'] = 'DQ'
+        err_hdu = fits.ImageHDU(data=model.err.astype('float32'))
+        err_hdu.header['EXTNAME'] = 'ERR'
+        var_poisson_hdu = fits.ImageHDU(data=model.var_poisson.astype('float32'))
+        var_poisson_hdu.header['EXTNAME'] = 'VAR_POISSON'
+    
+        hdul = fits.HDUList([primary_hdu, image_hdu, dq_hdu, err_hdu, var_poisson_hdu])
+        hdul.writeto(data_path, overwrite=True)
+        
+        filter_wavelength = float(hdul[0].header["FILTER"][1:-1])
+        filter_wavelengths.append(filter_wavelength)
 
         if not os.path.exists(exp_dir / "data.sky.fits"):
             run_cmd(["romanmask", str(data_path)])
@@ -144,14 +187,9 @@ def roman_phot(
         for i, exp in enumerate(exps):
             img_lines.append(f"img{i+1}_file = {exp}/data\n")
 
-            param_set = sw_params if filter_wavelengths[i] <= 200 else lw_params
-
-            for key, val in param_set.items():
-                img_lines.append(f"img{i+1}_{key} = {val}\n")
-
         dat[5:6] = img_lines
 
-        param_file = output_dir / f"nircam_dolphot_{out_id}.param"
+        param_file = output_dir / f"roman_dolphot_{out_id}.param"
         with open(param_file, "w") as f:
             f.writelines(dat)
 
