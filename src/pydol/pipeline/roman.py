@@ -30,7 +30,7 @@ Usage
 import os
 import multiprocessing as mp
 from pathlib import Path
-
+import roman_datamodels as rdm
 
 class rpipe:
 
@@ -196,7 +196,48 @@ class rpipe:
     # ==========================================================
     #                       MASTER CALL
     # ==========================================================
-
+    def asdf_to_fits(asdf_file, fits_file=None,
+                 extensions=("data", "err", "dq", "weight", "context")):
+        """Convert a Roman _cal or _coadd ASDF file into a multi-extension FITS file."""
+        fits_file = fits_file or str(asdf_file).replace(".asdf", ".fits")
+    
+        with rdm.open(asdf_file) as model:
+            data = np.asarray(getattr(model.data, "value", model.data))
+            ny, nx = data.shape[-2:]
+    
+            # --- WCS: approximate the gwcs with a FITS TAN-SIP header ---
+            hdr = fits.Header()
+            wcs = getattr(model.meta, "wcs", None)
+            if wcs is not None:
+                bbox = ((-0.5, nx - 0.5), (-0.5, ny - 0.5))
+                hdr.update(wcs.to_fits_sip(bounding_box=bbox, max_pix_error=0.01))
+    
+            # --- a few useful metadata keywords ---
+            meta = model.meta
+            for key, path in {
+                "TELESCOP": "telescope",
+                "INSTRUME": "instrument.name",
+                "DETECTOR": "instrument.detector",
+                "FILTER":   "instrument.optical_element",
+                "EXPTIME":  "exposure.effective_exposure_time",
+            }.items():
+                try:
+                    val = meta
+                    for p in path.split("."):
+                        val = val[p]
+                    hdr[key] = str(val) if not isinstance(val, (int, float)) else val
+                except (KeyError, AttributeError, TypeError):
+                    pass
+    
+            hdus = [fits.PrimaryHDU()]
+            for ext in extensions:
+                if ext in model:
+                    arr = getattr(model, ext)
+                    arr = np.asarray(getattr(arr, "value", arr))  # strip astropy units if present
+                    hdus.append(fits.ImageHDU(arr, header=hdr, name=ext.upper()))
+    
+        fits.HDUList(hdus).writeto(fits_file, overwrite=True)
+        return fits_file
     def __call__(self, run_mosaic=True):
 
         # ---------------- Level 2 (ELP) ---------------- #
@@ -227,4 +268,6 @@ class rpipe:
         asn_file = self.make_association(cal_files)
         self.mosaic_pipeline(asn_file)
 
+        self.asdf_to_fits(self.mos_dir / f"{self.product_name}_coadd.asdf")
+        
         return self.mos_dir / f"{self.product_name}_coadd.asdf"
