@@ -31,6 +31,7 @@ import os
 import multiprocessing as mp
 from pathlib import Path
 import roman_datamodels as rdm
+from astropy.io import fits
 
 class rpipe:
 
@@ -238,6 +239,7 @@ class rpipe:
     
         fits.HDUList(hdus).writeto(fits_file, overwrite=True)
         return fits_file
+                     
     def __call__(self, run_mosaic=True):
 
         # ---------------- Level 2 (ELP) ---------------- #
