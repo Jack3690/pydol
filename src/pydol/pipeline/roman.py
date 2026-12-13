@@ -32,6 +32,7 @@ import multiprocessing as mp
 from pathlib import Path
 import roman_datamodels as rdm
 from astropy.io import fits
+import numpy as np
 
 class rpipe:
 
