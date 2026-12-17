@@ -121,15 +121,23 @@ def roman_phot(
         model = rdm.open(data_in_path)
         # Get keywords
         instrument = model.meta.instrument.name
-        detector = model.meta.instrument.detector
+        detector =  model.meta.instrument.detector if '_cal' in data_in_path else None
         filter_name = model.meta.instrument.optical_element
-        efftime = model.meta.exposure.effective_exposure_time
-        exptime = model.meta.exposure.exposure_time
+        efftime = model.meta.exposure.effective_exposure_time if '_cal' in data_in_path else model.meta.coadd_info.exposure_time
+        exptime = model.meta.exposure.exposure_time if '_cal' in data_in_path else  model.meta.coadd_info.exposure_time
         has_phot = hasattr(model.meta, 'photometry')
         photmjsr = getattr(model.meta.photometry, 'conversion_megajanskys', None) if has_phot else None
         pixarea = getattr(model.meta.photometry, 'pixel_area', None) if has_phot else None
-        mid_time_raw = model.meta.exposure.mid_time
-        mid_time = Time(str(mid_time_raw), format='isot', scale='utc').mjd
+        
+        if '_cal' in data_in_path:
+            start_time_raw = model.meta.exposure.start_time
+            end_time_raw   = model.meta.exposure.end_time
+            
+            start_time = Time(str(start_time_raw), format='isot', scale='utc').mjd
+            end_time = Time(str(end_time_raw), format='isot', scale='utc').mjd
+            mid_time = (start_time + end_time)*0.5
+        else:
+            mid_time =  Time(str(model.meta.coadd_info.time_mean), format='isot', scale='utc').mjd
         cal_step = getattr(model.meta, 'cal_step', None)
         cal_flux = getattr(cal_step, 'flux', 'NONE') if cal_step is not None else 'NONE'
     
